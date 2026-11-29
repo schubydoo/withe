@@ -51,6 +51,30 @@ test('an existing database is backed up before migrating', () => {
   copy.sqlite.close();
 });
 
+test('each start replaces the previous backup with a fresh copy', () => {
+  // VACUUM INTO refuses to write over an existing file. Before this was fixed,
+  // the first backup was the only one: every later start logged "output file
+  // already exists" and migrated with a copy months out of date.
+  const file = path();
+  migrateOnce(file, { log: () => {} });
+  migrateOnce(file, { log: () => {} });
+
+  const { sqlite, db } = openDatabase(file, { role: 'owner' });
+  db.run(sql`insert into source (id, kind) values ('later', 'ce')`);
+  sqlite.close();
+
+  const lines: string[] = [];
+  const { backup } = migrateOnce(file, { log: (line) => lines.push(line) });
+  assert.ok(backup, 'a backup that already exists must not stop the next one');
+  assert.ok(!lines.some((line) => line.includes('could not back up')), lines.join('\n'));
+
+  const copy = openDatabase(backup, { role: 'owner' });
+  const rows = copy.db.all<{ id: string }>(sql`select id from source where id = 'later'`);
+  assert.equal(rows.length, 1, 'the backup must hold what the database held at this start');
+  copy.sqlite.close();
+  assert.ok(!existsSync(`${backup}.tmp`), 'the temporary copy must not be left behind');
+});
+
 test('three failed migrations write a marker and refuse to try again', () => {
   const file = path();
   const broken = join(dir, 'broken-migrations');

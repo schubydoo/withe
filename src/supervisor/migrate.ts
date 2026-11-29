@@ -4,7 +4,7 @@
  * The supervisor migrates rather than `web` or `worker`, so there is exactly
  * one migrator and no start-order race.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -66,9 +66,15 @@ export function migrateOnce(file: string, options: MigrateOptions = {}): { backu
     // before every migration rather than only schema-changing ones is cheap for
     // a database this size and removes a judgement call from the hot path.
     backup = join(dirname(file), `${basename(file)}.pre-migration.db`);
+    // VACUUM INTO refuses to write over an existing file, so it writes a
+    // temporary copy that then replaces the old backup. The rename keeps the
+    // previous backup in place until the new copy is complete.
+    const pending = `${backup}.tmp`;
     const { sqlite } = openDatabase(file, { role: 'owner' });
     try {
-      sqlite.exec(`VACUUM INTO '${backup.replaceAll("'", "''")}'`);
+      rmSync(pending, { force: true });
+      sqlite.exec(`VACUUM INTO '${pending.replaceAll("'", "''")}'`);
+      renameSync(pending, backup);
       log(`supervisor: backed up ${file} to ${backup}`);
     } catch (cause) {
       // A failed backup must not stop a working install from starting, but the
