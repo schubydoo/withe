@@ -4,7 +4,16 @@
  * The supervisor migrates rather than `web` or `worker`, so there is exactly
  * one migrator and no start-order race.
  */
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
@@ -68,13 +77,18 @@ export function migrateOnce(file: string, options: MigrateOptions = {}): { backu
     backup = join(dirname(file), `${basename(file)}.pre-migration.db`);
     // VACUUM INTO refuses to write over an existing file, so it writes a
     // temporary copy that then replaces the old backup. The rename keeps the
-    // previous backup in place until the new copy is complete.
+    // previous backup in place until the new copy is on disk. SQLite does not
+    // fsync the VACUUM INTO output, so this syncs the copy before the rename
+    // and the directory after it, or a power loss could keep the rename and
+    // lose the data.
     const pending = `${backup}.tmp`;
     const { sqlite } = openDatabase(file, { role: 'owner' });
     try {
       rmSync(pending, { force: true });
       sqlite.exec(`VACUUM INTO '${pending.replaceAll("'", "''")}'`);
+      syncToDisk(pending);
       renameSync(pending, backup);
+      syncToDisk(dirname(backup));
       log(`supervisor: backed up ${file} to ${backup}`);
     } catch (cause) {
       // A failed backup must not stop a working install from starting, but the
@@ -128,6 +142,16 @@ function bumpAttempts(file: string): number {
 export function clearMigrationAttempts(file: string): void {
   const path = `${file}.migration-attempts`;
   if (existsSync(path)) writeFileSync(path, '0');
+}
+
+/** fsync a file or a directory. Opening read-only is enough for both on Linux. */
+function syncToDisk(path: string): void {
+  const fd = openSync(path, 'r');
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function basename(file: string): string {
