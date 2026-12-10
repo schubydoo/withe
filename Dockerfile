@@ -9,7 +9,7 @@
 # The digest is the multi-architecture index, so it resolves on amd64 and
 # arm64 alike. Renovate keeps it current once it runs against this repository
 # (tad.md SEC-16) — it reads the tag beside the digest to know what to bump.
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS deps
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts is what keeps a compiler out of this image. npm runs
@@ -19,7 +19,7 @@ COPY package.json package-lock.json ./
 # runs during the build.
 RUN npm ci --ignore-scripts
 
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS builder
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -30,7 +30,7 @@ RUN npm run build
 # the whole node_modules would cost about 200 MB.
 RUN npm run bundle:server
 
-FROM node:26-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb AS runner
+FROM node:26-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 # tini reaps the zombies a supervisor with children would otherwise leave.
