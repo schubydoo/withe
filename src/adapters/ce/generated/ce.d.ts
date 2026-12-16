@@ -44,6 +44,7 @@ export interface paths {
          * @description Triggers an immediate repository sync against the platform/server.
          *     Normally you don't need this endpoint.
          *     But it can be useful if you think Mend Renovate Self-Hosted's internal state has become out of sync: for example when a new repository is missing.
+         *     If a sync task is already queued or running, no new task is enqueued and the endpoint responds with `sync task is already running`.
          */
         post: operations["requestAppSync"];
         delete?: never;
@@ -466,10 +467,31 @@ export interface components {
         };
         /** @enum {string} */
         JobReason: "automerge" | "manual-pr-merge" | "rebase-request" | "dependency-dashboard" | "onboarding-update" | "main-commit" | "renovate-config-commit" | "pr-update" | "manual-pr-close" | "closed-pr-rename" | "hourly" | "schedule-all" | "schedule-capped" | "schedule-cold" | "schedule-hot" | "installed" | "unsuspend" | "repositories-added" | "repositories-added-sync" | "remediate" | "api-request" | "web-ui" | "package-api-request";
+        JobRunConfig: components["schemas"]["JobRunConfigV1"] | components["schemas"]["JobRunConfigV2"];
+        JobRunConfigV1: {
+            /** @enum {integer} */
+            version: 1;
+            checkedBranches?: string[];
+        };
+        JobRunConfigV2: {
+            /** @enum {integer} */
+            version: 2;
+            /**
+             * @deprecated
+             * @description Compatibility copy of renovateConfig.checkedBranches for older servers during rolling upgrades.
+             */
+            checkedBranches?: string[];
+            renovateConfig?: {
+                checkedBranches?: string[];
+            };
+            /** @enum {boolean} */
+            requestFollowUp?: true;
+        };
         JobInfo: {
             repository: string;
             priority: number;
             reason: components["schemas"]["JobReason"];
+            runConfig: components["schemas"]["JobRunConfig"];
             /**
              * @description Queue name associated with the job.
              *
@@ -1200,7 +1222,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Task enqueued */
+            /** @description Task enqueued, or a sync task is already queued or running */
             200: {
                 headers: {
                     [name: string]: unknown;
