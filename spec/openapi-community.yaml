@@ -76,12 +76,13 @@ paths:
         Triggers an immediate repository sync against the platform/server.
         Normally you don't need this endpoint.
         But it can be useful if you think Mend Renovate Self-Hosted's internal state has become out of sync: for example when a new repository is missing.
+        If a sync task is already queued or running, no new task is enqueued and the endpoint responds with `sync task is already running`.
       security:
         - serverApiSecret: []
         - systemApiAllowedUser: []
       responses:
         '200':
-          description: Task enqueued
+          description: 'Task enqueued, or a sync task is already queued or running'
           content:
             application/json:
               schema:
@@ -90,6 +91,9 @@ paths:
                 success:
                   value:
                     message: sync task successfully enqueued
+                alreadyRunning:
+                  value:
+                    message: sync task is already running
         '401':
           $ref: '#/components/responses/UnauthorizedError'
         '403':
@@ -1416,6 +1420,52 @@ components:
         - api-request
         - web-ui
         - package-api-request
+    JobRunConfig:
+      oneOf:
+        - $ref: '#/components/schemas/JobRunConfigV1'
+        - $ref: '#/components/schemas/JobRunConfigV2'
+    JobRunConfigV1:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          enum:
+            - 1
+        checkedBranches:
+          type: array
+          items:
+            type: string
+      required:
+        - version
+    JobRunConfigV2:
+      type: object
+      additionalProperties: false
+      properties:
+        version:
+          type: integer
+          enum:
+            - 2
+        checkedBranches:
+          type: array
+          deprecated: true
+          description: Compatibility copy of renovateConfig.checkedBranches for older servers during rolling upgrades.
+          items:
+            type: string
+        renovateConfig:
+          type: object
+          additionalProperties: false
+          properties:
+            checkedBranches:
+              type: array
+              items:
+                type: string
+        requestFollowUp:
+          type: boolean
+          enum:
+            - true
+      required:
+        - version
     JobInfo:
       type: object
       properties:
@@ -1425,6 +1475,8 @@ components:
           type: integer
         reason:
           $ref: '#/components/schemas/JobReason'
+        runConfig:
+          $ref: '#/components/schemas/JobRunConfig'
         queueName:
           type: string
           description: |
@@ -1436,6 +1488,7 @@ components:
         - repository
         - priority
         - reason
+        - runConfig
     RepositorySelection:
       type: string
       enum:
